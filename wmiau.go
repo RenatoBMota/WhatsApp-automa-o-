@@ -442,7 +442,13 @@ func (s *server) startClient(userID string, textjid string, token string, subscr
 	if *waDebug == "DEBUG" {
 		httpClient.SetDebug(true)
 	}
-	httpClient.SetTimeout(30 * time.Second)
+	webhookTimeout := 30 * time.Second
+	if t := os.Getenv("WEBHOOK_TIMEOUT"); t != "" {
+		if parsed, err := strconv.Atoi(t); err == nil && parsed > 0 {
+			webhookTimeout = time.Duration(parsed) * time.Second
+		}
+	}
+	httpClient.SetTimeout(webhookTimeout)
 	httpClient.SetTLSClientConfig(&tls.Config{InsecureSkipVerify: true})
 	httpClient.OnError(func(req *resty.Request, err error) {
 		if v, ok := err.(*resty.ResponseError); ok {
@@ -834,7 +840,7 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 			if err != nil {
 				log.Error().Err(err).Msg("onMessage Failed to get S3 config from DB as it was not on cache")
 				s3Config.Enabled = "false"
-				s3Config.MediaDelivery = "base64"
+				s3Config.MediaDelivery = "local"
 			}
 		} else {
 			s3Config.Enabled = myuserinfo.(Values).Get("S3Enabled")
@@ -869,7 +875,7 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 			img := evt.Message.GetImageMessage()
 			if img != nil {
 				// Create a temporary directory in /tmp
-				tmpDirectory := filepath.Join("/tmp", "user_"+txtid)
+				tmpDirectory := filepath.Join(mycli.s.exPath, "media", "user_"+txtid)
 				errDir := os.MkdirAll(tmpDirectory, 0751)
 				if errDir != nil {
 					log.Error().Err(errDir).Msg("Could not create temporary directory")
@@ -936,15 +942,28 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 					postmap["fileName"] = filepath.Base(tmpPath)
 				}
 
+				// Serve media via local URL if configured
+				if s3Config.MediaDelivery == "local" {
+					baseURL := os.Getenv("WUZAPI_BASE_URL")
+					if baseURL == "" {
+						baseURL = "http://" + *address + ":" + *port
+					}
+					postmap["mediaURL"] = baseURL + "/media/user_" + txtid + "/" + filepath.Base(tmpPath) + "?token=" + url.QueryEscape(mycli.token)
+					postmap["mimeType"] = img.GetMimetype()
+					postmap["fileName"] = filepath.Base(tmpPath)
+				}
+
 				// Log the successful conversion
 				log.Info().Str("path", tmpPath).Msg("Image processed")
 
-				// Delete the temporary file
-				err = os.Remove(tmpPath)
-				if err != nil {
-					log.Error().Err(err).Msg("Failed to delete temporary file")
-				} else {
-					log.Info().Str("path", tmpPath).Msg("Temporary file deleted")
+				// Delete the temporary file (skip if local delivery to keep serving)
+				if s3Config.MediaDelivery != "local" {
+					err = os.Remove(tmpPath)
+					if err != nil {
+						log.Error().Err(err).Msg("Failed to delete temporary file")
+					} else {
+						log.Info().Str("path", tmpPath).Msg("Temporary file deleted")
+					}
 				}
 			}
 
@@ -952,7 +971,7 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 			audio := evt.Message.GetAudioMessage()
 			if audio != nil {
 				// Create a temporary directory in /tmp
-				tmpDirectory := filepath.Join("/tmp", "user_"+txtid)
+				tmpDirectory := filepath.Join(mycli.s.exPath, "media", "user_"+txtid)
 				errDir := os.MkdirAll(tmpDirectory, 0751)
 				if errDir != nil {
 					log.Error().Err(errDir).Msg("Could not create temporary directory")
@@ -1025,15 +1044,28 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 					postmap["fileName"] = filepath.Base(tmpPath)
 				}
 
+				// Serve media via local URL if configured
+				if s3Config.MediaDelivery == "local" {
+					baseURL := os.Getenv("WUZAPI_BASE_URL")
+					if baseURL == "" {
+						baseURL = "http://" + *address + ":" + *port
+					}
+					postmap["mediaURL"] = baseURL + "/media/user_" + txtid + "/" + filepath.Base(tmpPath) + "?token=" + url.QueryEscape(mycli.token)
+					postmap["mimeType"] = audio.GetMimetype()
+					postmap["fileName"] = filepath.Base(tmpPath)
+				}
+
 				// Log the successful conversion
 				log.Info().Str("path", tmpPath).Msg("Audio processed")
 
-				// Delete the temporary file
-				err = os.Remove(tmpPath)
-				if err != nil {
-					log.Error().Err(err).Msg("Failed to delete temporary file")
-				} else {
-					log.Info().Str("path", tmpPath).Msg("Temporary file deleted")
+				// Delete the temporary file (skip if local delivery to keep serving)
+				if s3Config.MediaDelivery != "local" {
+					err = os.Remove(tmpPath)
+					if err != nil {
+						log.Error().Err(err).Msg("Failed to delete temporary file")
+					} else {
+						log.Info().Str("path", tmpPath).Msg("Temporary file deleted")
+					}
 				}
 			}
 
@@ -1041,7 +1073,7 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 			document := evt.Message.GetDocumentMessage()
 			if document != nil {
 				// Create a temporary directory in /tmp
-				tmpDirectory := filepath.Join("/tmp", "user_"+txtid)
+				tmpDirectory := filepath.Join(mycli.s.exPath, "media", "user_"+txtid)
 				errDir := os.MkdirAll(tmpDirectory, 0751)
 				if errDir != nil {
 					log.Error().Err(errDir).Msg("Could not create temporary directory")
@@ -1119,15 +1151,28 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 					postmap["fileName"] = filepath.Base(tmpPath)
 				}
 
+				// Serve media via local URL if configured
+				if s3Config.MediaDelivery == "local" {
+					baseURL := os.Getenv("WUZAPI_BASE_URL")
+					if baseURL == "" {
+						baseURL = "http://" + *address + ":" + *port
+					}
+					postmap["mediaURL"] = baseURL + "/media/user_" + txtid + "/" + filepath.Base(tmpPath) + "?token=" + url.QueryEscape(mycli.token)
+					postmap["mimeType"] = document.GetMimetype()
+					postmap["fileName"] = filepath.Base(tmpPath)
+				}
+
 				// Log the successful conversion
 				log.Info().Str("path", tmpPath).Msg("Document processed")
 
-				// Delete the temporary file
-				err = os.Remove(tmpPath)
-				if err != nil {
-					log.Error().Err(err).Msg("Failed to delete temporary file")
-				} else {
-					log.Info().Str("path", tmpPath).Msg("Temporary file deleted")
+				// Delete the temporary file (skip if local delivery to keep serving)
+				if s3Config.MediaDelivery != "local" {
+					err = os.Remove(tmpPath)
+					if err != nil {
+						log.Error().Err(err).Msg("Failed to delete temporary file")
+					} else {
+						log.Info().Str("path", tmpPath).Msg("Temporary file deleted")
+					}
 				}
 			}
 
@@ -1135,7 +1180,7 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 			video := evt.Message.GetVideoMessage()
 			if video != nil {
 				// Create a temporary directory in /tmp
-				tmpDirectory := filepath.Join("/tmp", "user_"+txtid)
+				tmpDirectory := filepath.Join(mycli.s.exPath, "media", "user_"+txtid)
 				errDir := os.MkdirAll(tmpDirectory, 0751)
 				if errDir != nil {
 					log.Error().Err(errDir).Msg("Could not create temporary directory")
@@ -1202,21 +1247,34 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 					postmap["fileName"] = filepath.Base(tmpPath)
 				}
 
+				// Serve media via local URL if configured
+				if s3Config.MediaDelivery == "local" {
+					baseURL := os.Getenv("WUZAPI_BASE_URL")
+					if baseURL == "" {
+						baseURL = "http://" + *address + ":" + *port
+					}
+					postmap["mediaURL"] = baseURL + "/media/user_" + txtid + "/" + filepath.Base(tmpPath) + "?token=" + url.QueryEscape(mycli.token)
+					postmap["mimeType"] = video.GetMimetype()
+					postmap["fileName"] = filepath.Base(tmpPath)
+				}
+
 				// Log the successful conversion
 				log.Info().Str("path", tmpPath).Msg("Video processed")
 
-				// Delete the temporary file
-				err = os.Remove(tmpPath)
-				if err != nil {
-					log.Error().Err(err).Msg("Failed to delete temporary file")
-				} else {
-					log.Info().Str("path", tmpPath).Msg("Temporary file deleted")
+				// Delete the temporary file (skip if local delivery to keep serving)
+				if s3Config.MediaDelivery != "local" {
+					err = os.Remove(tmpPath)
+					if err != nil {
+						log.Error().Err(err).Msg("Failed to delete temporary file")
+					} else {
+						log.Info().Str("path", tmpPath).Msg("Temporary file deleted")
+					}
 				}
 			}
 
 			sticker := evt.Message.GetStickerMessage()
 			if sticker != nil {
-				tmpDirectory := filepath.Join("/tmp", "user_"+txtid)
+				tmpDirectory := filepath.Join(mycli.s.exPath, "media", "user_"+txtid)
 				errDir := os.MkdirAll(tmpDirectory, 0751)
 				if errDir != nil {
 					log.Error().Err(errDir).Msg("Could not create temporary directory")
@@ -1280,12 +1338,26 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 					postmap["fileName"] = filepath.Base(tmpPath)
 				}
 
+				// Serve media via local URL if configured
+				if s3Config.MediaDelivery == "local" {
+					baseURL := os.Getenv("WUZAPI_BASE_URL")
+					if baseURL == "" {
+						baseURL = "http://" + *address + ":" + *port
+					}
+					postmap["mediaURL"] = baseURL + "/media/user_" + txtid + "/" + filepath.Base(tmpPath) + "?token=" + url.QueryEscape(mycli.token)
+					postmap["mimeType"] = sticker.GetMimetype()
+					postmap["fileName"] = filepath.Base(tmpPath)
+				}
+
 				// useful metadata (optional, but handy)
 				postmap["isSticker"] = true
 				postmap["stickerAnimated"] = sticker.GetIsAnimated()
 
-				if err := os.Remove(tmpPath); err != nil {
-					log.Error().Err(err).Msg("Failed to delete temporary file")
+				// Delete the temporary file (skip if local delivery to keep serving)
+				if s3Config.MediaDelivery != "local" {
+					if err := os.Remove(tmpPath); err != nil {
+						log.Error().Err(err).Msg("Failed to delete temporary file")
+					}
 				}
 			}
 
